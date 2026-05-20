@@ -44,11 +44,9 @@ BAIDU_MAP_AUTH_TOKEN=你的AgentPlan Token
 
 ## 🌐 H5 独立使用版
 
-`date-planner.html` 可以直接在浏览器中打开，无需 OpenClaw。
+⚠️ **H5 版本目前暂时无法使用**，正在修复中。
 
-直接在浏览器访问文件路径即可使用。
-
-**注意**：H5 版本依赖百度地图 JS API (`api.map.baidu.com`)，需要在有网络的环境下使用。
+`date-planner.html` 理论上可以直接在浏览器打开，无需 OpenClaw。但因百度地图 JS API 在部分浏览器环境存在跨域（CORS）和加载问题，地点搜索和路线规划功能暂不可用。修复后会更新。
 
 ---
 
