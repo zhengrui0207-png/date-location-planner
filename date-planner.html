@@ -330,6 +330,25 @@
     margin-bottom: 10px;
     padding-left: 2px;
   }
+  .result-commute {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin: 8px 0 10px;
+  }
+  .commute-pill {
+    padding: 5px 8px;
+    background: #fff7fa;
+    border: 1px solid #ffd6e7;
+    border-radius: 999px;
+    font-size: 12px;
+    color: #666;
+  }
+  .commute-pill.primary {
+    color: var(--pink-deep);
+    border-color: var(--pink);
+    font-weight: 600;
+  }
   .result-reason {
     font-size: 14px;
     color: var(--pink-deep);
@@ -445,6 +464,20 @@
     background: #fff0f5;
     border-radius: 8px;
   }
+  .api-note {
+    font-size: 12px;
+    color: #999;
+    line-height: 1.6;
+    margin-top: 10px;
+  }
+  .route-link {
+    display: inline-block;
+    margin-top: 8px;
+    color: var(--pink-deep);
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: none;
+  }
 
   /* Location Summary */
   .location-summary {
@@ -460,7 +493,6 @@
     color: var(--pink-deep);
   }
 </style>
-<script src="https://api.map.baidu.com/api?v=3.0&ak=7edltr8Ks0Nqaw4RfK7avH4GF7aq6Kvm"></script>
 </head>
 <body>
 <div class="container">
@@ -636,10 +668,93 @@
 <script>
 // Config
 const BAIDU_AK = '7edltr8Ks0Nqaw4RfK7avH4GF7aq6Kvm';
-const BAIDU_AUTH_TOKEN = 'sk-ap-6IQVOtfoddyMKySoxjLGYXyCasonRc3fIqebTUbeY0gQgl8hplJ9SB3ArefSZ4Aj';
-const PLACE_API = 'https://api.map.baidu.com/agent_plan/v1/place';
-const GEOCODER_API = 'https://api.map.baidu.com/geocoding/v3/';
-const DIRECTION_API = 'https://api.map.baidu.com/direction/v2/transit';
+
+// 偏好类型 → 百度地图地点检索关键词
+const PREF_SEARCH_KEYWORDS = {
+  '商场逛街': '购物中心',
+  '奶茶咖啡店': '咖啡厅',
+  '小吃街': '小吃街',
+  '公园散步': '公园',
+  '酒吧谈心': '酒吧',
+  '看电影': '电影院',
+  '西餐厅': '西餐厅',
+  '江边/湖边看日落': '公园',
+  '夜景天台观景': '观景台',
+  '密室逃脱': '密室逃脱',
+  '电玩城': '电玩城',
+  'DIY手工': '手工DIY',
+  '剧本杀': '剧本杀',
+  '卡丁车': '卡丁车',
+  '轮滑/射箭': '射箭馆',
+  '棋牌/桌游': '桌游吧'
+};
+
+// 偏好图标
+const PREF_ICONS = {
+  '商场逛街': '🛍️', '奶茶咖啡店': '☕', '小吃街': '🍡', '公园散步': '🌳',
+  '酒吧谈心': '🍷', '看电影': '🎬', '西餐厅': '🍽️',
+  '江边/湖边看日落': '🌅', '夜景天台观景': '🌃',
+  '密室逃脱': '🔐', '电玩城': '🎮', 'DIY手工': '🎨',
+  '剧本杀': '🎭', '卡丁车': '🏎️', '轮滑/射箭': '🎯', '棋牌/桌游': '🀄'
+};
+
+// JSONP 工具：百度 Web 服务在浏览器里没有稳定 CORS 响应，静态 HTML 必须走 JSONP。
+let jsonpId = 0;
+function jsonp(url, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    const cbName = '__bmap_cb_' + (++jsonpId) + '_' + Date.now();
+    const script = document.createElement('script');
+    let timer = null;
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
+      try { delete window[cbName]; } catch (_) { window[cbName] = undefined; }
+      if (script.parentNode) script.parentNode.removeChild(script);
+    };
+    window[cbName] = (data) => {
+      cleanup();
+      resolve(data);
+    };
+    script.onerror = () => {
+      cleanup();
+      reject(new Error('JSONP 请求失败: ' + url));
+    };
+    timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('JSONP 请求超时'));
+    }, timeoutMs);
+    const sep = url.includes('?') ? '&' : '?';
+    script.src = url + sep + 'callback=' + cbName;
+    document.head.appendChild(script);
+  });
+}
+
+function buildBaiduApiUrl(path, params) {
+  const url = new URL(path, 'https://api.map.baidu.com/');
+  Object.entries({ ...params, output: 'json', ak: BAIDU_AK }).forEach(([key, value]) => {
+    if (value !== undefined && value !== null && value !== '') {
+      url.searchParams.set(key, value);
+    }
+  });
+  return url.toString();
+}
+
+async function baiduApi(path, params, timeoutMs = 10000) {
+  const url = buildBaiduApiUrl(path, params);
+  const data = await jsonp(url, timeoutMs);
+  if (!data) throw new Error('百度地图接口未返回数据');
+  if (data.status !== 0) {
+    const msg = data.message || data.msg || data.status;
+    throw new Error(`百度地图接口返回异常: ${msg}`);
+  }
+  return data;
+}
+
+function normalizeLocation(loc) {
+  if (!loc) return null;
+  const lat = parseFloat(loc.lat);
+  const lng = parseFloat(loc.lng);
+  return Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null;
+}
 
 // State
 let state = {
@@ -652,7 +767,8 @@ let state = {
   coordsA: null,
   coordsB: null,
   coordsDest: null,
-  targetCoords: null
+  targetCoords: null,
+  apiWarning: ''
 };
 
 // Strategy selection
@@ -726,22 +842,31 @@ function goToStep(step) {
   }
 }
 
-// Geocode helper using Baidu Maps JS API
-function geocode(address) {
-  return new Promise((resolve) => {
-    if (!window.BMapGL) {
-      resolve(null);
-      return;
+// 从地址中提取城市名，提高地理编码与检索准确率
+function extractCity(address) {
+  const m = address.match(/([\u4e00-\u9fa5]+?市)/);
+  return m ? m[1] : '';
+}
+
+function getSearchCity() {
+  return extractCity(state.locationA) || extractCity(state.locationB) || '北京市';
+}
+
+// 地理编码（Web Service API + JSONP）
+async function geocode(address) {
+  try {
+    const city = extractCity(address) || getSearchCity();
+    const data = await baiduApi('/geocoding/v3/', { address, city });
+    const location = normalizeLocation(data.result?.location);
+    if (location) {
+      return location;
     }
-    const geo = new BMapGL.Geocoder();
-    geo.getPoint(address, function(point) {
-      if (point) {
-        resolve({ lat: point.lat, lng: point.lng });
-      } else {
-        resolve(null);
-      }
-    }, '');
-  });
+    console.warn('[geocode] failed:', address, data);
+    return null;
+  } catch (e) {
+    console.warn('[geocode] error:', address, e);
+    return null;
+  }
 }
 
 // Calculate target coords based on strategy
@@ -767,45 +892,87 @@ function calcTargetCoords(coordsA, coordsB) {
   }
 }
 
-// Search places using Baidu Maps JS API LocalSearch
-function searchPlaces(query, lat, lng) {
-  return new Promise((resolve, reject) => {
-    if (!window.BMapGL) {
-      reject(new Error('Baidu Map SDK not loaded'));
-      return;
+// 周边地点检索（Web Service API + JSONP）
+async function searchPlaces(query, lat, lng, radius = 3000) {
+  try {
+    const data = await baiduApi('/place/v2/search', {
+      query,
+      location: `${lat},${lng}`,
+      radius,
+      region: getSearchCity(),
+      radius_limit: true,
+      scope: 2,
+      page_size: 20,
+      coord_type: 3
+    });
+    if (Array.isArray(data.results)) {
+      return data.results
+        .map(p => ({ raw: p, location: normalizeLocation(p.location) }))
+        .filter(p => p.location)
+        .map(({ raw: p, location }) => ({
+          uid: p.uid,
+          name: p.name,
+          address: p.address,
+          location,
+          province: p.province || '',
+          city: p.city || '',
+          area: p.area || '',
+          telephone: p.telephone || '',
+          overall_rating: p.detail_info?.overall_rating || null,
+          price: p.detail_info?.price || '',
+          tag: p.detail_info?.tag || '',
+          detail_url: p.detail_info?.detail_url || ''
+        }));
     }
-    try {
-      const search = new BMapGL.LocalSearch('北京市', {
-        onSearchComplete: function(results) {
-          if (search.getStatus() === BMAP_STATUS_SUCCESS) {
-            const results_list = [];
-            for (let i = 0; i < results.getCurrentNumPois(); i++) {
-              const p = results.getPoi(i);
-              results_list.push({
-                uid: p.uid,
-                name: p.title,
-                address: p.address,
-                location: { lat: p.point.lat, lng: p.point.lng },
-                province: p.province || '',
-                city: p.city || '',
-                area: p.district || '',
-                overall_rating: p.rating || null
-              });
-            }
-            resolve(results_list);
-          } else {
-            resolve([]);
-          }
-        }
-      });
-      search.searchInBounds(query, new BMapGL.Bounds(
-        new BMapGL.Point(lng - 0.06, lat - 0.05),
-        new BMapGL.Point(lng + 0.06, lat + 0.05)
-      ));
-    } catch (e) {
-      reject(e);
+    console.warn('[searchPlaces] failed:', query, data);
+    return [];
+  } catch (e) {
+    console.warn('[searchPlaces] error:', query, e);
+    return [];
+  }
+}
+
+function getPlaceSearchCenters() {
+  if (state.strategy === 'nearA' && state.coordsA) {
+    return [
+      { coords: state.coordsA, radius: 3000 },
+      { coords: state.coordsA, radius: 8000 },
+      { coords: state.targetCoords, radius: 8000 }
+    ];
+  }
+  if (state.strategy === 'nearB' && state.coordsB) {
+    return [
+      { coords: state.coordsB, radius: 3000 },
+      { coords: state.coordsB, radius: 8000 },
+      { coords: state.targetCoords, radius: 8000 }
+    ];
+  }
+  return [
+    { coords: state.targetCoords, radius: 3000 },
+    { coords: state.targetCoords, radius: 8000 }
+  ];
+}
+
+// 带关键词映射、策略搜索中心与扩大半径的搜索
+async function searchPlacesWithFallback(pref) {
+  const keyword = PREF_SEARCH_KEYWORDS[pref] || pref;
+  const centers = getPlaceSearchCenters().filter(item => item.coords);
+  let results = [];
+
+  for (const item of centers) {
+    results = await searchPlaces(keyword, item.coords.lat, item.coords.lng, item.radius);
+    if (results.length) break;
+  }
+
+  if (results.length === 0 && keyword !== pref) {
+    for (const item of centers) {
+      results = await searchPlaces(pref, item.coords.lat, item.coords.lng, item.radius);
+      if (results.length) break;
     }
-  });
+  }
+
+  // 标注偏好来源
+  return results.map(r => ({ ...r, _prefIcon: PREF_ICONS[pref] || '📍' }));
 }
 
 // Haversine distance in km
@@ -817,19 +984,124 @@ function haversineDistance(lat1, lng1, lat2, lng2) {
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
 }
 
+function formatDistance(km) {
+  if (!Number.isFinite(km)) return '-';
+  return km < 1 ? `${Math.round(km * 1000)}m` : `${km.toFixed(km < 10 ? 1 : 0)}km`;
+}
+
+function getRatingValue(place) {
+  const rating = parseFloat(place.overall_rating || place.rating || 4);
+  return Number.isFinite(rating) ? rating : 4;
+}
+
+function enrichPlaceMetrics(place) {
+  const loc = place.location || normalizeLocation({ lat: place.lat, lng: place.lng });
+  const distA = state.coordsA && loc
+    ? haversineDistance(state.coordsA.lat, state.coordsA.lng, loc.lat, loc.lng)
+    : Infinity;
+  const distB = state.coordsB && loc
+    ? haversineDistance(state.coordsB.lat, state.coordsB.lng, loc.lat, loc.lng)
+    : Infinity;
+  const targetDistance = state.targetCoords && loc
+    ? haversineDistance(state.targetCoords.lat, state.targetCoords.lng, loc.lat, loc.lng)
+    : Infinity;
+  const balanceGap = Math.abs(distA - distB);
+  return { ...place, location: loc, distA, distB, distance: targetDistance, balanceGap };
+}
+
+function getStrategyScore(place) {
+  const ratingScore = getRatingValue(place) * 1.2;
+  if (state.strategy === 'nearA') {
+    return ratingScore - place.distA * 8 - place.distance * 0.6;
+  }
+  if (state.strategy === 'nearB') {
+    return ratingScore - place.distB * 8 - place.distance * 0.6;
+  }
+  return ratingScore - place.distance * 5 - place.balanceGap * 1.5;
+}
+
+function buildPlaceReason(place) {
+  if (place.reason) return place.reason;
+  if (state.strategy === 'nearA') {
+    if (place.routeA) {
+      return `优先照顾 A 的真实路线时间，A 约 ${place.routeA.duration} 分钟到达，B 距离约 ${formatDistance(place.distB)}。`;
+    }
+    return `优先照顾 A 的路程，A 距离约 ${formatDistance(place.distA)}，B 距离约 ${formatDistance(place.distB)}。`;
+  }
+  if (state.strategy === 'nearB') {
+    if (place.routeB) {
+      return `优先照顾 B 的真实路线时间，B 约 ${place.routeB.duration} 分钟到达，A 距离约 ${formatDistance(place.distA)}。`;
+    }
+    return `优先照顾 B 的路程，B 距离约 ${formatDistance(place.distB)}，A 距离约 ${formatDistance(place.distA)}。`;
+  }
+  return `更接近双方折中位置，A 距离约 ${formatDistance(place.distA)}，B 距离约 ${formatDistance(place.distB)}。`;
+}
+
+function rankPlaces(places) {
+  if (!state.coordsA || !state.coordsB) {
+    return places
+      .map(p => ({ ...p, location: p.location || normalizeLocation({ lat: p.lat, lng: p.lng }) }))
+      .map(p => ({ ...p, distA: NaN, distB: NaN, distance: NaN, balanceGap: NaN }));
+  }
+
+  return places
+    .map(enrichPlaceMetrics)
+    .filter(p => p.location && Number.isFinite(p.distA) && Number.isFinite(p.distB))
+    .map(p => ({ ...p, strategyScore: getStrategyScore(p), reason: buildPlaceReason(p) }))
+    .sort((a, b) => b.strategyScore - a.strategyScore);
+}
+
+async function refineNearSideByRoute(places) {
+  if (state.strategy !== 'nearA' && state.strategy !== 'nearB') return places;
+
+  const origin = state.strategy === 'nearA' ? state.coordsA : state.coordsB;
+  if (!origin) return places;
+
+  const candidates = places.slice(0, 8);
+  const rest = places.slice(8);
+  const enriched = await Promise.all(candidates.map(async place => {
+    try {
+      const route = await getTransitRoute(origin, place.location);
+      if (!route) return place;
+      const routeKey = state.strategy === 'nearA' ? 'routeA' : 'routeB';
+      return {
+        ...place,
+        [routeKey]: route,
+        primaryDuration: route.duration,
+        reason: buildPlaceReason({ ...place, [routeKey]: route })
+      };
+    } catch (e) {
+      console.warn('[route refine] failed:', place.name, e);
+      return place;
+    }
+  }));
+
+  enriched.sort((a, b) => {
+    const durationA = Number.isFinite(a.primaryDuration) ? a.primaryDuration : Infinity;
+    const durationB = Number.isFinite(b.primaryDuration) ? b.primaryDuration : Infinity;
+    if (durationA !== durationB) return durationA - durationB;
+    return b.strategyScore - a.strategyScore;
+  });
+
+  return [...enriched, ...rest];
+}
+
 // Load recommendations
 async function loadRecommendations() {
   document.getElementById('loadingState').style.display = 'block';
   document.getElementById('resultState').style.display = 'none';
+  state.apiWarning = '';
 
   const strategyLabels = { center: '折中位置', nearA: '离A近', nearB: '离B近' };
   document.getElementById('loadingSub').textContent =
     `基于「${strategyLabels[state.strategy]}」,搜索适合约会的地点...`;
 
   try {
-    // Geocode both locations
-    const coordA = await geocode(state.locationA);
-    const coordB = await geocode(state.locationB);
+    // 地理编码 A、B
+    const [coordA, coordB] = await Promise.all([
+      geocode(state.locationA),
+      geocode(state.locationB)
+    ]);
 
     if (!coordA || !coordB) {
       throw new Error('无法解析位置,请检查地址是否正确');
@@ -839,35 +1111,41 @@ async function loadRecommendations() {
     state.coordsB = coordB;
     state.targetCoords = calcTargetCoords(coordA, coordB);
 
-    // Search for each preference near target coords
+    // 并行搜索各个偏好
+    const prefList = state.selectedPrefs.slice(0, 4);
+    const allResults = await Promise.all(
+      prefList.map(pref =>
+        searchPlacesWithFallback(pref)
+          .then(rs => ({ pref, rs }))
+      )
+    );
+
     let allPlaces = [];
     const seen = new Set();
-
-    for (const pref of state.selectedPrefs.slice(0, 4)) {
-      const results = await searchPlaces(pref, state.targetCoords.lat, state.targetCoords.lng);
-      for (const r of results) {
-        if (seen.has(r.uid)) continue;
+    for (const { pref, rs } of allResults) {
+      for (const r of rs) {
+        if (!r.uid || seen.has(r.uid)) continue;
         seen.add(r.uid);
-        const dist = haversineDistance(
-          state.targetCoords.lat, state.targetCoords.lng,
-          r.location?.lat || 0, r.location?.lng || 0
-        );
-        allPlaces.push({ ...r, prefSource: pref, distance: dist });
+        allPlaces.push({ ...r, prefSource: pref, icon: r._prefIcon });
       }
     }
 
-    // Sort: prefer closer to target, higher rating
-    allPlaces.sort((a, b) => {
-      const scoreA = (a.overall_rating || 4) - a.distance * 2;
-      const scoreB = (b.overall_rating || 4) - b.distance * 2;
-      return scoreB - scoreA;
-    });
+    allPlaces = rankPlaces(allPlaces);
+    allPlaces = await refineNearSideByRoute(allPlaces);
 
     state.recommendations = allPlaces.slice(0, 5);
+
+    // API 无结果时使用本地示例数据兜底
+    if (state.recommendations.length === 0) {
+      state.apiWarning = '百度地图没有在目标区域找到匹配地点，已展示本地示例结果。';
+      state.recommendations = getMockRecommendations();
+    }
 
     renderRecommendations();
   } catch (e) {
     console.error('Load recommendations error:', e);
+    state.apiWarning = `百度地图实时搜索暂时失败（${e.message || '网络或浏览器拦截'}），已展示本地示例结果。`;
+    state.recommendations = getMockRecommendations();
     renderRecommendations();
   }
 
@@ -929,7 +1207,10 @@ function getMockRecommendations() {
     filtered = [mockPlaces[2], ...filtered.filter(p => p.name !== '欢乐时光电玩城')];
   }
 
-  return filtered.slice(0, 3);
+  return rankPlaces(filtered.map(p => ({
+    ...p,
+    location: { lat: p.lat, lng: p.lng }
+  }))).slice(0, 5);
 }
 
 // Render recommendations
@@ -940,7 +1221,11 @@ function renderRecommendations() {
     return;
   }
 
-  list.innerHTML = state.recommendations.map((place, i) => {
+  const apiNote = state.apiWarning
+    ? `<div class="error-msg">${state.apiWarning}</div>`
+    : '<div class="api-note">已通过百度地图 Web 服务实时检索地点，避开 JS API 的 CORS 与加载限制。</div>';
+
+  list.innerHTML = apiNote + state.recommendations.map((place, i) => {
     // Build detailed address: 北京市-石景山区-古城南路-14号楼底商
     const province = place.province || '';
     const city = place.city || '';
@@ -952,6 +1237,11 @@ function renderRecommendations() {
     const lat = place.location?.lat || place.nav_i_location?.lat || '';
     const lng = place.location?.lng || place.navi_location?.lng || '';
     const coordsStr = (lat && lng) ? `${parseFloat(lat).toFixed(6)}, ${parseFloat(lng).toFixed(6)}` : '';
+    const primarySide = state.strategy === 'nearB' ? 'B' : 'A';
+    const commuteAClass = primarySide === 'A' ? 'commute-pill primary' : 'commute-pill';
+    const commuteBClass = primarySide === 'B' ? 'commute-pill primary' : 'commute-pill';
+    const commuteAText = place.routeA ? `A 约 ${place.routeA.duration} 分钟` : `A 约 ${formatDistance(place.distA)}`;
+    const commuteBText = place.routeB ? `B 约 ${place.routeB.duration} 分钟` : `B 约 ${formatDistance(place.distB)}`;
 
     return `
     <div class="result-card" onclick="selectPlace(${i})" style="${i === 0 ? 'border-color: var(--pink);' : ''}">
@@ -966,6 +1256,10 @@ function renderRecommendations() {
       <div class="result-address">
         <span>📍 ${detailedAddr}</span>
         ${coordsStr ? `<span class="result-coords">📌 ${coordsStr}</span>` : ''}
+      </div>
+      <div class="result-commute">
+        <span class="${commuteAClass}">${commuteAText}</span>
+        <span class="${commuteBClass}">${commuteBText}</span>
       </div>
       <div class="result-reason">${place.reason || '综合评分高,适合约会'}</div>
     </div>
@@ -986,28 +1280,33 @@ function selectPlace(index) {
 async function loadRoutes() {
   document.getElementById('routeLoadingState').style.display = 'block';
   document.getElementById('routeResultState').style.display = 'none';
+  state.apiWarning = '';
 
   try {
     if (!state.selectedPlace) {
       state.selectedPlace = state.recommendations[0];
     }
 
-    const destLat = state.selectedPlace?.location?.lat || state.selectedPlace?.navi_location?.lat;
-    const destLng = state.selectedPlace?.location?.lng || state.selectedPlace?.navi_location?.lng;
+    const destLat = state.selectedPlace?.location?.lat || state.selectedPlace?.lat;
+    const destLng = state.selectedPlace?.location?.lng || state.selectedPlace?.lng;
 
     if (destLat && destLng) {
       state.coordsDest = { lat: parseFloat(destLat), lng: parseFloat(destLng) };
     } else {
-      const destCoords = await geocode(destAddress);
+      const destName = state.selectedPlace?.name || '';
+      const destCoords = destName ? await geocode(destName) : null;
       state.coordsDest = destCoords || state.targetCoords || { lat: 39.9, lng: 116.4 };
     }
 
-    const routeA = await getTransitRoute(state.coordsA, state.coordsDest);
-    const routeB = await getTransitRoute(state.coordsB, state.coordsDest);
+    const [routeA, routeB] = await Promise.all([
+      getTransitRoute(state.coordsA, state.coordsDest),
+      getTransitRoute(state.coordsB, state.coordsDest)
+    ]);
 
     renderRoutes(routeA, routeB);
   } catch (e) {
     console.error('Route error:', e);
+    state.apiWarning = `百度地图路线规划暂时失败（${e.message || '网络或浏览器拦截'}），已展示估算路线。`;
     renderRoutes(getMockRoute(state.locationA), getMockRoute(state.locationB));
   }
 
@@ -1015,40 +1314,45 @@ async function loadRoutes() {
   document.getElementById('routeResultState').style.display = 'block';
 }
 
-// Get transit route using jsonp
-// Get transit route using Baidu Maps JS API
-function getTransitRoute(from, to) {
-  return new Promise((resolve) => {
-    if (!window.BMapGL) {
-      resolve(null);
-      return;
-    }
-    try {
-      const transit = new BMapGL.TransitRoute(from, {
-        renderOptions: { map: null, panel: null },
-        onSearchComplete: function(results) {
-          if (transit.getStatus() === BMAP_STATUS_SUCCESS) {
-            const plan = results.getPlan(0);
-            if (plan) {
-              resolve({
-                duration: Math.round(plan.getDuration(true).replace(/[^\d]/g, '') / 60) || 30,
-                distance: Math.round(plan.getDistance(true).replace(/[^\d]/g, '') / 1000) || 5,
-                scheme: plan.getDescription?.() || '公交/地铁换乘'
-              });
-            } else {
-              resolve(null);
+// 公交路线规划（Web Service API + JSONP）
+async function getTransitRoute(from, to) {
+  if (!from || !to) return null;
+  try {
+    const data = await baiduApi('/direction/v2/transit', {
+      origin: `${from.lat},${from.lng}`,
+      destination: `${to.lat},${to.lng}`,
+      tactics_incity: 0,
+      coord_type: 'bd09ll'
+    });
+    if (data.result && Array.isArray(data.result.routes) && data.result.routes.length) {
+      const route = data.result.routes[0];
+      const durationMin = Math.round((route.duration || 0) / 60);
+      const distanceKm = Math.round((route.distance || 0) / 100) / 10;
+      // 提取关键换乘信息
+      let scheme = '公交/地铁换乘';
+      if (Array.isArray(route.steps) && route.steps.length) {
+        const transitNames = [];
+        for (const stepGroup of route.steps) {
+          const subSteps = Array.isArray(stepGroup) ? stepGroup : [stepGroup];
+          for (const s of subSteps) {
+            if (s.vehicle_info && s.vehicle_info.detail) {
+              const name = s.vehicle_info.detail.name;
+              if (name && !transitNames.includes(name)) transitNames.push(name);
             }
-          } else {
-            resolve(null);
           }
         }
-      });
-      transit.setPolicy(BMapGL.TransitPolicyPreference.BUS_TIME);
-      transit.search(to, from);
-    } catch (e) {
-      resolve(null);
+        if (transitNames.length) {
+          scheme = transitNames.slice(0, 3).join(' → ');
+        }
+      }
+      return { duration: durationMin || 30, distance: distanceKm || 5, scheme };
     }
-  });
+    console.warn('[transit] failed:', data);
+    return null;
+  } catch (e) {
+    console.warn('[transit] error:', e);
+    return null;
+  }
 }
 
 // Get mock route
@@ -1075,8 +1379,15 @@ function renderRoutes(routeA, routeB) {
   const destLat = state.selectedPlace?.location?.lat || state.selectedPlace?.navi_location?.lat || '';
   const destLng = state.selectedPlace?.location?.lng || state.selectedPlace?.navi_location?.lng || '';
   const destCoordsStr = (destLat && destLng) ? `${parseFloat(destLat).toFixed(6)}, ${parseFloat(destLng).toFixed(6)}` : '';
+  const baiduMapUrl = (destLat && destLng)
+    ? `https://api.map.baidu.com/marker?location=${encodeURIComponent(`${destLat},${destLng}`)}&title=${encodeURIComponent(state.selectedPlace?.name || '约会地点')}&content=${encodeURIComponent(state.selectedPlace?.address || '')}&output=html`
+    : `https://map.baidu.com/search/${encodeURIComponent(state.selectedPlace?.name || '约会地点')}`;
+  const warning = state.apiWarning
+    ? `<div class="error-msg">${state.apiWarning}</div>`
+    : '<div class="api-note">路线由百度地图 Web 服务实时规划；如浏览器限制外部脚本，可点击下方链接在百度地图中查看。</div>';
 
   document.getElementById('routeTransitInfo').innerHTML = `
+    ${warning}
     <div class="route-section" style="background:var(--pink-light);">
       <div style="font-size:14px;font-weight:600;color:var(--pink-deep);margin-bottom:10px;">
         📍 目的地: ${state.selectedPlace?.name || '约会地点'}
@@ -1085,6 +1396,7 @@ function renderRoutes(routeA, routeB) {
         <div>🗺️ 选址策略：<strong>${strategyLabels[state.strategy]}</strong></div>
         <div>🕐 A 约 ${rA.duration} 分钟 | B 约 ${rB.duration} 分钟</div>
         ${destCoordsStr ? `<div style="margin-top:4px;">📌 坐标: <span style="font-size:11px;color:#aaa;">${destCoordsStr}</span></div>` : ''}
+        <a class="route-link" href="${baiduMapUrl}" target="_blank" rel="noopener">在百度地图中打开目的地</a>
         <div style="margin-top:8px;">💡 建议提前出发，预留足够的出行时间</div>
       </div>
     </div>
@@ -1096,7 +1408,8 @@ function restart() {
   state = {
     locationA: '', locationB: '', strategy: 'center', selectedPrefs: [],
     recommendations: [], selectedPlace: null,
-    coordsA: null, coordsB: null, coordsDest: null, targetCoords: null
+    coordsA: null, coordsB: null, coordsDest: null, targetCoords: null,
+    apiWarning: ''
   };
   document.getElementById('locationA').value = '';
   document.getElementById('locationB').value = '';

@@ -8,6 +8,7 @@
 date-location-planner/
 ├── SKILL.md          # OpenClaw Skill 配置（对话流程 + API 调用规范）
 ├── date-planner.html # 可直接在浏览器打开的 H5 页面版本
+├── vercel.json       # Vercel 静态部署配置
 └── README.md         # 本文件
 ```
 
@@ -44,9 +45,18 @@ BAIDU_MAP_AUTH_TOKEN=你的AgentPlan Token
 
 ## 🌐 H5 独立使用版
 
-⚠️ **H5 版本目前暂时无法使用**，正在修复中。
+✅ **H5 页面已可直接使用**。
 
-`date-planner.html` 理论上可以直接在浏览器打开，无需 OpenClaw。但因百度地图 JS API 在部分浏览器环境存在跨域（CORS）和加载问题，地点搜索和路线规划功能暂不可用。修复后会更新。
+`date-planner.html` 可以直接在浏览器打开，无需 OpenClaw。当前版本已修复百度地图 JS API 在部分浏览器环境中的跨域（CORS）和加载问题，改为使用百度地图 Web Service + JSONP 完成地理编码、地点搜索和路线规划。
+
+### 本次 H5 更新
+
+- 地点搜索和路线规划恢复可用。
+- 「离 A 近一点 / 离 B 近一点」会优先在对应用户附近搜索。
+- 对候选地点按真实路线时间二次排序，避免出现“离 A 近”但 A 过去很久的推荐。
+- 推荐卡片展示 A/B 的距离或路线时间。
+- API 异常时会显示明确提示，并提供降级结果。
+- 增加 Vercel 根路径部署配置，线上打开站点即可进入 H5 页面。
 
 ---
 
