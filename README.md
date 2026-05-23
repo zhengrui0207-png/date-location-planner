@@ -49,6 +49,8 @@ BAIDU_MAP_AUTH_TOKEN=你的AgentPlan Token
 
 `date-planner.html` 可以直接在浏览器打开，无需 OpenClaw。当前版本已修复百度地图 JS API 在部分浏览器环境中的跨域（CORS）和加载问题，改为使用百度地图 Web Service + JSONP 完成地理编码、地点搜索和路线规划。
 
+线上地址：https://date-location-planner.vercel.app
+
 ### 本次 H5 更新
 
 - 地点搜索和路线规划恢复可用。
